@@ -30,29 +30,54 @@ def validate(text):
     """Check the entry against the competition gate."""
     if not text or not text.strip():
         raise ValueError("entry is empty or only whitespace")
+    if text != text.strip():
+        raise ValueError("entry has leading or trailing whitespace")
     if not 1 <= len(text) <= 800:
         raise ValueError("entry length %d outside 1-800 characters" % len(text))
     text.encode("utf-8")  # raises if not valid UTF-8-encodable
     if "$52,000 on Christmas Day 2026" not in text:
         raise ValueError("entry lacks the headline Christmas Day price call")
+    if text.count("$52,000") != 1:
+        raise ValueError("entry must contain exactly one headline price "
+                         "($52,000), found %d" % text.count("$52,000"))
+    if "range $44,000\u2013$58,000" not in text:
+        raise ValueError("entry lacks the price range $44,000\u2013$58,000")
+    if "confidence 55%" not in text:
+        raise ValueError("entry lacks the 55% confidence statement")
     return True
+
+
+def _write_entry(path):
+    """Write ENTRY to path, creating parent dirs as needed."""
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(ENTRY)
 
 
 def main():
     validate(ENTRY)
+    primary = "/output/entry.txt"
     try:
-        out_path = "/output/entry.txt"
-        os.makedirs("/output", exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="") as f:
-            f.write(ENTRY)
-    except OSError:
-        out_path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+        _write_entry(primary)
+        out_path = primary
+    except OSError as primary_err:
+        fallback = os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                 "out", "entry.txt")
-        os.makedirs(os.path.dirname(out_path), exist_ok=True)
-        with open(out_path, "w", encoding="utf-8", newline="") as f:
-            f.write(ENTRY)
-    with open(out_path, "r", encoding="utf-8", newline="") as f:
-        written = f.read()
+        print("warning: cannot write %s (%s); using fallback %s"
+              % (primary, primary_err, fallback), file=sys.stderr)
+        try:
+            _write_entry(fallback)
+        except OSError as fallback_err:
+            raise RuntimeError(
+                "cannot write entry to %s or fallback %s"
+                % (primary, fallback)) from fallback_err
+        out_path = fallback
+    with open(out_path, "rb") as f:
+        written_bytes = f.read()
+    if written_bytes != ENTRY.encode("utf-8"):
+        raise AssertionError("round-trip mismatch: file bytes differ "
+                             "from ENTRY (newline or encoding drift)")
+    written = written_bytes.decode("utf-8")
     assert written == ENTRY, "round-trip mismatch: file differs from ENTRY"
     assert len(written) == 798, "unexpected entry length %d" % len(written)
     print("Wrote %s (%d characters)" % (out_path, len(written)))
